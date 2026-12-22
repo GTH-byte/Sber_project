@@ -1,0 +1,132 @@
+:root {
+    --bg: #0b1120;
+    --panel: #151f32;
+    --panel-light: #1c2940;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38d9c0;
+    --border: #29364b;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: Arial, sans-serif;
+    min-height: 100vh;
+}
+
+.app-shell {
+    max-width: 1150px;
+    margin: 0 auto;
+    padding: 50px 25px;
+}
+
+.header {
+    margin-bottom: 40px;
+}
+
+.logo {
+    color: var(--accent);
+    font-size: 15px;
+    font-weight: bold;
+    letter-spacing: 4px;
+    margin-bottom: 25px;
+}
+
+.header h1 {
+    font-size: 38px;
+    margin-bottom: 12px;
+}
+
+.header p {
+    color: var(--muted);
+    font-size: 16px;
+}
+
+.search-panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 25px;
+    margin-bottom: 30px;
+}
+
+#search-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 18px;
+    align-items: end;
+}
+
+.form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+label {
+    color: var(--muted);
+    font-size: 14px;
+}
+
+input, select {
+    width: 100%;
+    padding: 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--panel-light);
+    color: var(--text);
+    font-size: 15px;
+    outline: none;
+}
+
+input:focus, select:focus {
+    border-color: var(--accent);
+}
+
+button {
+    padding: 15px 22px;
+    border: none;
+    border-radius: 10px;
+    background: var(--accent);
+    color: #07131b;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+button:hover {
+    background: #64f0d9;
+    transform: translateY(-2px);
+}
+
+button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.results {
+    display: grid;
+    gap: 20px;
+}
+
+@media (max-width: 750px) {
+    .app-shell {
+        padding: 30px 16px;
+    }
+
+    .header h1 {
+        font-size: 28px;
+    }
+
+    #search-form {
+        grid-template-columns: 1fr;
+    }
+}
