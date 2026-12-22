@@ -1,4 +1,4 @@
-import json, re, html, statistics as st, urllib.request, urllib.parse, pathlib
+import json, re, html, statistics as st, urllib.request, urllib.parse, pathlib, datetime
 from collections import Counter
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
@@ -51,13 +51,13 @@ def get(path):
 def fetch(q,code):
     out=[]
     for page in range(3):
-        try: d=get(f"vacancies/region/{code}00000000000?"+urllib.parse.urlencode({"text":q,"limit":50,"offset":page}))
+        try: d=get(f"vacancies/region/{code}00000000000?"+urllib.parse.urlencode({"text":q,"limit":20,"offset":page}))
         except Exception:
             if out: break
             raise
         part=(d.get("results") or {}).get("vacancies") or []
         out+=[x["vacancy"] for x in part]
-        if len(part)<50: break
+        if len(part)<20: break
     return out
 
 def demo():
@@ -67,15 +67,25 @@ def demo():
 
 def analyze(q,code):
     f=CACHE/(re.sub(r"\W+","_",q.lower())+f"_{code}.json")
+    if f.exists():
+        day=datetime.date.fromtimestamp(f.stat().st_mtime).strftime("%d.%m.%Y")
+        return build(q,json.loads(f.read_text(encoding="utf-8")),f"Сохранённая выборка «Работа России» от {day} (не живой запрос)")
     try:
         raw=fetch(q,code); mode="Живые данные: «Работа России»"
         if raw:
             CACHE.mkdir(exist_ok=True); f.write_text(json.dumps(raw,ensure_ascii=False),encoding="utf-8")
     except Exception as e:
-        if f.exists(): raw=json.loads(f.read_text(encoding="utf-8")); mode="ДЕМОНСТРАЦИОННЫЙ РЕЖИМ: сохранённая ранее выборка «Работа России»"
-        elif q.lower()=="программист" and code=="27": raw=demo(); mode="ДЕМОНСТРАЦИОННЫЙ РЕЖИМ: вымышленные данные, это не рынок труда"
+        if q.lower()=="программист" and code=="27": raw=demo(); mode="ДЕМОНСТРАЦИОННЫЙ РЕЖИМ: вымышленные данные, это не рынок труда"
         else: return {"error":f"Источник недоступен, сохранённой выборки нет Причина: {e}"}
     return build(q,raw,mode)
+
+try: import Pipeline
+except Exception as err: Pipeline=None; print("Пайплайн отключён:",err)
+
+def pipeline(vs):
+    rows=[{"url":v["url"] or f"local:{i}","title":v["title"],"description":"Обязанности:\n"+v["duty"],"schedule":v["schedule"],
+           "experience":"" if v["exp"] is None else "Нет опыта" if v["exp"]==0 else f"от {v['exp']:g} лет"} for i,v in enumerate(vs)]
+    return Pipeline.run(rows)
 
 def build(q,raw,mode):
     stems=[w[:max(4,len(w)-2)] for w in q.lower().split()]
@@ -91,11 +101,18 @@ def build(q,raw,mode):
     skills=top(s for v in vs for s in v["skills"])
     duties=top(d.strip(" -•").capitalize() for v in vs for d in set(re.split(r"[.;•]\s*",v["duty"])) if len(d.strip())>15)
     tips=[{"text":f"Освоить: {n} (есть в {c} из {len(vs)} вакансий)","urls":[v["url"] for v in vs if n in v["skills"] and v["url"]][:3]} for n,c in skills[:5]]
-    return {"mode":mode,"found":len(raw),"used":len(vs),"paid":sum(v["lo"]>0 or v["hi"]>0 for v in vs),
+    res={"mode":mode,"found":len(raw),"used":len(vs),"paid":sum(v["lo"]>0 or v["hi"]>0 for v in vs),
       "stats":{k:{"n":len(a),"мин":min(a),"макс":max(a),"среднее":st.mean(a),"медиана":st.median(a)} for k,a in groups.items()},
       "noexp":sum(v["exp"]==0 for v in vs),"expu":sum(v["exp"] is None for v in vs),
       "lists":{"Что предстоит делать":duties,"Частые навыки и требования":skills,"Образование":top(v["edu"] for v in vs),"График":top(v["schedule"] for v in vs),"Формат работы":top(v["format"] for v in vs),"Занятость":top(v["employment"] for v in vs)},
       "tips":tips,"vacancies":vs}
+    if Pipeline and vs:
+        try:
+            p=pipeline(vs)
+            res["lists"]["Типы задач (пайплайн)"]=[(g["name"],g["count"]) for g in p["groups"]["task_types"]]
+            res["tips"]+=[{"text":f"{t['action']} ({t['explanation']})","urls":[u for u in t["source_urls"] if u.startswith("http")][:3]} for t in p["preparation_steps"] if t["basis"]=="heuristic"]
+        except Exception as err: print("Ошибка пайплайна:",err)
+    return res
 
 PAGE="""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Профессия под микроскопом</title>
 <style>body{font:16px/1.5 Verdana,sans-serif;max-width:900px;margin:auto;padding:16px;background:#eef4f3;color:#12332f}h1{font:700 2rem Georgia,serif}input,select,button{font:inherit;padding:10px;margin:4px 0;border:2px solid #12332f;border-radius:4px}button{background:#12332f;color:#fff;cursor:pointer}section{background:#fff;border-radius:50% 50% 8px 8px/24px 24px 8px 8px;padding:24px;margin:16px 0}a{color:#08665a}.x{overflow-x:auto}td,th{border-bottom:1px solid #bcd;padding:6px;text-align:left;vertical-align:top}.w{background:#ffe9a8;padding:8px}</style>
@@ -124,4 +141,8 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Type",t+"; charset=utf-8"); self.end_headers(); self.wfile.write(body.encode())
 
 if __name__=="__main__":
-    print("Откройте http://localhost:8765"); ThreadingHTTPServer(("127.0.0.1",8765),H).serve_forever()
+    for port in range(8765,8785):
+        try: server=ThreadingHTTPServer(("127.0.0.1",port),H); break
+        except OSError: continue
+    else: raise SystemExit("Нет свободного порта")
+    print(f"Откройте http://127.0.0.1:{port}",flush=True); server.serve_forever()
