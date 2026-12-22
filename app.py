@@ -28,6 +28,7 @@ def normalize(v):
       "edu":clean(req.get("education")) or "не указано","schedule":clean(v.get("schedule")) or "не указан",
       "format":"удалённо (по тексту)" if re.search(r"удал[её]нн",all_text) else "не указан",
       "employment":clean(v.get("employment")) or "не указана","duty":duty,
+      "req_text":"\n".join(filter(None,[clean(req.get("qualification")),clean(v.get("qualification")),clean(v.get("requirements"))])),
       "skills":[n for n,p in SKILLS.items() if re.search(p,text.lower())]}
 
 def salary(v):
@@ -86,9 +87,9 @@ try: import Pipeline
 except Exception as err: Pipeline=None; print("Пайплайн отключён:",err)
 
 def pipeline(vs):
-    rows=[{"url":v["url"] or f"local:{i}","title":v["title"],"description":"Обязанности:\n"+v["duty"],"schedule":v["schedule"],
+    rows=[{"url":v["url"] or f"local:{i}","title":v["title"],"description":"Обязанности:\n"+v["duty"]+"\nТребования:\n"+v.get("req_text",""),"schedule":v["schedule"],
            "experience":"" if v["exp"] is None else "Нет опыта" if v["exp"]==0 else f"от {v['exp']:g} лет"} for i,v in enumerate(vs)]
-    return Pipeline.run(rows)
+    return Pipeline.run(rows, llm=Pipeline.gigachat_llm(), llm_limit=10)  # LLM только для первых 10: быстрее и дешевле
 
 def build(q,raw,mode):
     stems=[w[:max(4,len(w)-2)] for w in q.lower().split()]
@@ -112,6 +113,8 @@ def build(q,raw,mode):
     if Pipeline and vs:
         try:
             p=pipeline(vs)
+            res["mode"]+=f" · GigaChat разобрал вакансий: {p['meta']['by_llm']} из {len(vs)}"
+            res["lists"]["Навыки (пайплайн)"]=[(g["name"],g["count"]) for g in p["groups"]["hard_skills"]+p["groups"]["soft_skills"]]
             res["lists"]["Типы задач (пайплайн)"]=[(g["name"],g["count"]) for g in p["groups"]["task_types"]]
             res["tips"]+=[{"text":f"{t['action']} ({t['explanation']})","urls":[u for u in t["source_urls"] if u.startswith("http")][:3]} for t in p["preparation_steps"] if t["basis"]=="heuristic"]
         except Exception as err: print("Ошибка пайплайна:",err)
@@ -217,9 +220,10 @@ class H(BaseHTTPRequestHandler):
 
         self.send_body(404, "Страница не найдена", "text/plain; charset=utf-8")
 
-if __name__=="__main__":
-    for port in range(8765,8785):
-        try: server=ThreadingHTTPServer(("127.0.0.1",port),H); break
-        except OSError: continue
-    else: raise SystemExit("Нет свободного порта")
-    print(f"Откройте http://127.0.0.1:{port}",flush=True); server.serve_forever()
+if __name__ == "__main__":
+    import webbrowser
+    url = "http://localhost:8765"
+    server = ThreadingHTTPServer(("127.0.0.1", 8765), H)  # сначала занимаем порт
+    print("Сайт открыт:", url, "(остановить: Ctrl+C)")
+    webbrowser.open(url)                                   # потом открываем вкладку
+    server.serve_forever()
