@@ -35,16 +35,15 @@
     const entries = Object.entries(stats || {});
     if (!entries.length) {
       return `<section class="panel salary-panel">
-        <div class="panel-title-row"><div><div class="section-kicker">02 / ОПЛАТА</div><h2>Зарплатная картина</h2></div></div>
+        <div class="panel-title-row"><div><h2>Зарплатная картина</h2></div></div>
         <div class="empty-state">В выбранной выборке недостаточно данных для расчёта зарплаты.</div>
       </section>`;
     }
 
-    const allValues = entries.flatMap(([, item]) => [number(item.мин), number(item.макс), number(item.медиана)]);
-    const maxValue = Math.max(...allValues, 1);
 
     const cards = entries.map(([tax, item]) => {
-      const medianWidth = Math.max(4, Math.min(100, number(item.медиана) / maxValue * 100));
+      const span = number(item.макс) - number(item.мин);
+      const medianPos = span > 0 ? (number(item.медиана) - number(item.мин)) / span * 100 : 50;
       return `
         <article class="salary-card">
           <div class="salary-card-top">
@@ -54,15 +53,15 @@
           <div class="salary-main">${formatMoney(item.медиана)}</div>
           <div class="salary-caption">Медианная зарплата</div>
           <div class="salary-range"><span>${formatMoney(item.мин)}</span><span>${formatMoney(item.макс)}</span></div>
-          <div class="range-track"><span style="width:${medianWidth}%"></span></div>
+          <div class="range-track" title="Где медиана между минимумом и максимумом"><span style="left:${medianPos}%"></span></div>
           <div class="salary-average">Средняя: <b>${formatMoney(item.среднее)}</b></div>
         </article>`;
     }).join("");
 
     return `<section class="panel salary-panel">
       <div class="panel-title-row">
-        <div><div class="section-kicker">02 / ОПЛАТА</div><h2>Зарплатная картина</h2></div>
-        <span class="panel-chip">РУБЛИ / МЕСЯЦ</span>
+        <div><h2>Зарплатная картина</h2></div>
+        <span class="panel-chip">Рубли в месяц</span>
       </div>
       <div class="salary-grid">${cards}</div>
       <p class="fine-print">Зарплаты разделены по указанному работодателем налоговому статусу. В расчёт включены только подходящие значения.</p>
@@ -72,7 +71,7 @@
   function renderListBlock(title, items, className = "") {
     if (!Array.isArray(items) || !items.length) {
       return `<section class="panel list-panel ${className}">
-        <div class="section-kicker">АНАЛИЗ ВАКАНСИЙ</div><h3>${escapeHTML(title)}</h3>
+        <h3>${escapeHTML(title)}</h3>
         <div class="empty-state compact">В выборке нет подтверждённых данных.</div>
       </section>`;
     }
@@ -87,7 +86,6 @@
     }).join("");
 
     return `<section class="panel list-panel ${className}">
-      <div class="section-kicker">АНАЛИЗ ВАКАНСИЙ</div>
       <h3>${escapeHTML(title)}</h3>
       <div class="bar-list">${rows}</div>
     </section>`;
@@ -98,7 +96,7 @@
     const items = tips.slice(0, 8).map((tip, index) => {
       const urls = Array.isArray(tip.urls) ? tip.urls.filter((url) => /^https?:\/\//i.test(url)) : [];
       const links = urls.length
-        ? `<div class="tip-links">${urls.map((url, i) => `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">Источник ${i + 1} ↗</a>`).join("")}</div>`
+        ? `<div class="tip-links">${urls.map((url, i) => `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">Источник ${i + 1}</a>`).join("")}</div>`
         : "";
       return `<article class="tip-item">
         <span class="tip-number">${String(index + 1).padStart(2, "0")}</span>
@@ -107,45 +105,46 @@
     }).join("");
 
     return `<section class="panel tips-panel">
-      <div class="panel-title-row"><div><div class="section-kicker">04 / СЛЕДУЮЩИЙ ШАГ</div><h2>Как подготовиться</h2></div><span class="tip-spark">✳</span></div>
+      <div class="panel-title-row"><div><h2>Как подготовиться</h2></div></div>
       <div class="tips-list">${items}</div>
     </section>`;
   }
 
   function renderVacancies(vacancies) {
     if (!Array.isArray(vacancies) || !vacancies.length) return "";
-    const rows = vacancies.slice(0, 8).map((vacancy) => {
+    const rows = vacancies.map((vacancy) => {
       const salaryParts = [number(vacancy.lo), number(vacancy.hi)].filter((v) => v > 0);
       const salary = salaryParts.length
-        ? salaryParts.map(formatMoney).join(" — ")
+        ? salaryParts.map(/руб/i.test(vacancy.cur) ? formatMoney : (v) => `${formatCount(v)} ${vacancy.cur}`).join(" — ")
         : "Зарплата не указана";
       const skills = Array.isArray(vacancy.skills) && vacancy.skills.length
         ? `<div class="vacancy-tags">${vacancy.skills.slice(0, 5).map((skill) => `<span>${escapeHTML(skill)}</span>`).join("")}</div>`
         : "";
       const title = vacancy.url && /^https?:\/\//i.test(vacancy.url)
-        ? `<a href="${escapeHTML(vacancy.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(vacancy.title || "Вакансия")} ↗</a>`
+        ? `<a href="${escapeHTML(vacancy.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(vacancy.title || "Вакансия")}</a>`
         : escapeHTML(vacancy.title || "Вакансия");
       return `<article class="vacancy-item">
         <div class="vacancy-top"><h4>${title}</h4><span class="vacancy-salary">${escapeHTML(salary)}</span></div>
         <div class="vacancy-company">${escapeHTML(vacancy.company || "Работодатель не указан")}</div>
         <div class="vacancy-meta">
-          <span>Опыт: ${vacancy.exp === null || vacancy.exp === undefined ? "не указан" : number(vacancy.exp) === 0 ? "не требуется" : `от ${escapeHTML(vacancy.exp)} лет`}</span>
+          <span>Опыт: ${vacancy.exp === null || vacancy.exp === undefined ? "не указан" : number(vacancy.exp) === 0 ? "не требуется" : `от ${number(vacancy.exp)} ${number(vacancy.exp) % 10 === 1 && number(vacancy.exp) % 100 !== 11 ? "года" : "лет"}`}</span>
           <span>Образование: ${escapeHTML(vacancy.edu || "не указано")}</span>
           <span>${escapeHTML(vacancy.schedule || "График не указан")}</span>
         </div>
         ${skills}
+        <div class="vacancy-counted">${escapeHTML(vacancy.counted)}</div>
       </article>`;
     }).join("");
 
     return `<section class="panel vacancies-panel">
-      <div class="panel-title-row"><div><div class="section-kicker">05 / ПЕРВОИСТОЧНИКИ</div><h2>Вакансии в выборке</h2></div><span class="panel-chip">ПОКАЗАНО ${Math.min(vacancies.length, 8)} ИЗ ${vacancies.length}</span></div>
-      <div class="vacancy-list">${rows}</div>
+      <div class="panel-title-row"><div><h2>Вакансии в выборке</h2></div><span class="panel-chip">Всего: ${vacancies.length}</span></div>
+      <div class="vacancy-list" tabindex="0">${rows}</div>
     </section>`;
   }
 
   function renderResults(data, profession) {
     if (data.error) {
-      results.innerHTML = `<div class="error-card"><span class="error-icon">!</span><div><h3>Не удалось выполнить анализ</h3><p>${escapeHTML(data.error)}</p></div></div>`;
+      results.innerHTML = `<div class="error-card"><div><h3>Не удалось выполнить анализ</h3><p>${escapeHTML(data.error)}</p></div></div>`;
       return;
     }
 
@@ -157,9 +156,12 @@
 
     results.innerHTML = `
       <div class="results-intro">
-        <div><div class="section-kicker">РЕЗУЛЬТАТ АНАЛИЗА</div><h2>Профессия: <span>${escapeHTML(profession)}</span></h2></div>
-        <span class="mode-label"><span class="mode-dot"></span>${escapeHTML(mode)}</span>
+        <div><h2>Профессия: <span>${escapeHTML(profession)}</span></h2></div>
+        <span class="mode-label">${escapeHTML(mode)}</span>
       </div>
+
+      ${/ДЕМО/.test(mode) ? `<p class="warning">Это вымышленные демо-данные, а не настоящие вакансии.</p>` : ""}
+      ${used < 10 ? `<p class="warning">Меньше 10 вакансий: выводы ненадёжны.</p>` : ""}
 
       <section class="metrics-grid">
         ${statCard("Изучено вакансий", formatCount(used), `из ${formatCount(data.found)} найденных`, "metric-featured")}
@@ -213,11 +215,11 @@
       renderResults(data, profession);
     } catch (error) {
       console.error(error);
-      results.innerHTML = `<div class="error-card"><span class="error-icon">!</span><div><h3>Не удалось получить результаты</h3><p>${escapeHTML(error.message || "Проверь подключение к серверу и попробуй ещё раз.")}</p></div></div>`;
+      results.innerHTML = `<div class="error-card"><div><h3>Не удалось получить результаты</h3><p>${escapeHTML(error.message || "Проверь подключение к серверу и попробуй ещё раз.")}</p></div></div>`;
     } finally {
       button.disabled = false;
       button.classList.remove("is-loading");
-      button.querySelector("span:first-child").textContent = "Проанализировать";
+      button.querySelector("span:first-child").textContent = "Показать требования";
       results.setAttribute("aria-busy", "false");
     }
   });
