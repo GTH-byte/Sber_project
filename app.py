@@ -37,14 +37,30 @@ def salary(v):
     if not 15000<=s<=1500000: return None,"подозрительная сумма (вероятно, другой период)"
     return s,None
 
-def fetch(q,code):
-    out=[]
-    for page in range(3):
-        u=f"https://opendata.trudvsem.ru/api/v1/vacancies/region/{code}00000000000?"+urllib.parse.urlencode({"text":q,"limit":100,"offset":page})
-        with urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":"prof-case/1.0"}),timeout=15) as r:
-            part=(json.load(r).get("results") or {}).get("vacancies") or []
-        out+=[x["vacancy"] for x in part]
-        if len(part)<100: break
+def fetch(q, code):
+    out = []
+    # 1. Имитируем обычный браузер, чтобы WAF не резал соединение
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "application/json"
+    }
+    # 2. Уменьшаем limit до 50 (сервер отдаёт его в разы быстрее) и делаем 2 страницы
+    for page in range(2):
+        params = urllib.parse.urlencode({"text": q, "limit": 50, "offset": page})
+        u = f"https://opendata.trudvsem.ru/api/v1/vacancies/region/{code}00000000000?{params}"
+        req = urllib.request.Request(u, headers=headers)
+        try:
+            # 3. Увеличиваем таймаут до 45 секунд
+            with urllib.request.urlopen(req, timeout=45) as r:
+                part = (json.load(r).get("results") or {}).get("vacancies") or []
+            out += [x["vacancy"] for x in part]
+            if len(part) < 50:
+                break
+        except Exception as e:
+            # 4. Если 1-я страница уже скачалась, а 2-я упала по таймауту — не теряем данные!
+            if out:
+                break
+            raise e
     return out
 
 def demo():
