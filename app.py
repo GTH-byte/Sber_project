@@ -220,9 +220,10 @@ class H(BaseHTTPRequestHandler):
 
         self.send_body(404, "Страница не найдена", "text/plain; charset=utf-8")
 
-if __name__=="__main__":
-    for port in range(8765,8785):
-        try: server=ThreadingHTTPServer(("127.0.0.1",port),H); break
-        except OSError: continue
-    else: raise SystemExit("Нет свободного порта")
-    print(f"Откройте http://127.0.0.1:{port}",flush=True); server.serve_forever()
+if __name__ == "__main__":
+    import webbrowser
+    url = "http://localhost:8765"
+    server = ThreadingHTTPServer(("127.0.0.1", 8765), H)  # сначала занимаем порт
+    print("Сайт открыт:", url, "(остановить: Ctrl+C)")
+    webbrowser.open(url)                                   # потом открываем вкладку
+    server.serve_forever()
