@@ -1,10 +1,13 @@
-import json, re, html, statistics as st, urllib.request, urllib.parse, pathlib, datetime
+import json, re, html, statistics as st, urllib.request, urllib.parse, pathlib, datetime, mimetypes
 from collections import Counter
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 REGIONS={"27":"Хабаровский край","25":"Приморский край","28":"Амурская область","65":"Сахалинская область","14":"Якутия","41":"Камчатский край","49":"Магаданская область","79":"Еврейская АО","77":"Москва"}
 SKILLS={"Python":r"python|питон","SQL":r"\bsql\b|postgres|mysql","1С":r"\b1[сc]\b","JavaScript":r"javascript|\bjs\b|react|vue","Java":r"\bjava\b","Git":r"\bgit\b","Linux":r"linux","Сети":r"\bсет(ей|и|евы)|tcp/ip","Excel / MS Office":r"excel|ms office|офисн\w+ программ","Уверенный ПК":r"\bпк\b|компьютер","Коммуникация":r"коммуникаб|общени|переговор","Ответственность":r"ответствен","Внимательность":r"внимател","Работа в команде":r"команд","Английский язык":r"английск","Водительские права":r"водительск|категори\w+ [bвcс]\b","Документооборот":r"документ","Медкнижка":r"медицинск\w+ книж|медкниж","Продажи":r"продаж","Чтение чертежей":r"черт[её]ж"}
-CACHE=pathlib.Path(__file__).with_name("cache");
+ROOT=pathlib.Path(__file__).resolve().parent
+CACHE=ROOT / "cache"
+TEMPLATES_DIR=ROOT / "templates"
+STATIC_DIR=ROOT / "static"
 
 def clean(s): return re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>","\n" if False else " ",str(s or "")))).strip()
 def num(x):
@@ -131,14 +134,88 @@ ${[['Без опыта',v=>v.exp===0],['С опытом',v=>v.exp>0],['Опыт 
 </script>"""
 
 class H(BaseHTTPRequestHandler):
+    def send_body(self, status, body, content_type):
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_GET(self):
-        u=urllib.parse.urlparse(self.path); p=urllib.parse.parse_qs(u.query)
-        if u.path=="/api":
-            code=p.get("r",["27"])[0]; q=p.get("q",[""])[0].strip()[:80]
-            body=json.dumps(analyze(q,code) if q and code in REGIONS else {"error":"Введите профессию и регион"},ensure_ascii=False); t="application/json"
-        else:
-            body=PAGE.replace("OPTS","".join(f"<option value={k}>{n}</option>" for k,n in REGIONS.items())); t="text/html"
-        self.send_response(200); self.send_header("Content-Type",t+"; charset=utf-8"); self.end_headers(); self.wfile.write(body.encode())
+        u = urllib.parse.urlparse(self.path)
+        p = urllib.parse.parse_qs(u.query)
+
+        # API аналитики оставляем прежним: GET /api?q=...&r=...
+        if u.path == "/api":
+            code = p.get("r", ["27"])[0]
+            q = p.get("q", [""])[0].strip()[:80]
+            result = analyze(q, code) if q and code in REGIONS else {
+                "error": "Введите профессию и регион"
+            }
+            body = json.dumps(result, ensure_ascii=False)
+            self.send_body(200, body, "application/json; charset=utf-8")
+            return
+
+        # Главная страница из templates/index.html
+        if u.path in ("/", "/index.html"):
+            index_path = TEMPLATES_DIR / "index.html"
+            try:
+                page = index_path.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                self.send_body(
+                    500,
+                    "Не найден файл templates/index.html",
+                    "text/plain; charset=utf-8"
+                )
+                return
+
+            options = "".join(
+                f'<option value="{html.escape(str(code), quote=True)}">'
+                f'{html.escape(name)}</option>'
+                for code, name in REGIONS.items()
+            )
+            page = page.replace("{{REGION_OPTIONS}}", options)
+            self.send_body(200, page, "text/html; charset=utf-8")
+            return
+
+        # CSS, JavaScript и другие файлы из static/
+        if u.path.startswith("/static/"):
+            relative_path = urllib.parse.unquote(u.path[len("/static/"):])
+            requested_path = (STATIC_DIR / relative_path).resolve()
+            static_root = STATIC_DIR.resolve()
+
+            # Не разрешаем выходить за пределы папки static/
+            try:
+                requested_path.relative_to(static_root)
+            except ValueError:
+                self.send_body(403, "Доступ запрещён", "text/plain; charset=utf-8")
+                return
+
+            if not requested_path.is_file():
+                self.send_body(404, "Файл не найден", "text/plain; charset=utf-8")
+                return
+
+            content_type, _ = mimetypes.guess_type(str(requested_path))
+            content_type = content_type or "application/octet-stream"
+
+            try:
+                file_data = requested_path.read_bytes()
+            except OSError:
+                self.send_body(500, "Не удалось прочитать файл", "text/plain; charset=utf-8")
+                return
+
+            if content_type.startswith("text/") or content_type in (
+                "application/javascript",
+                "application/json"
+            ):
+                content_type += "; charset=utf-8"
+
+            self.send_body(200, file_data, content_type)
+            return
+
+        self.send_body(404, "Страница не найдена", "text/plain; charset=utf-8")
 
 if __name__=="__main__":
     for port in range(8765,8785):

@@ -1,46 +1,65 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PROFSCAN — Профессия под микроскопом</title>
-    <link rel="stylesheet" href="/static/css/style.css">
-    <script src="/static/js/app.js" defer></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b1120">
+  <title>PROFSCAN — Профессия под микроскопом</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <script src="/static/js/app.js" defer></script>
 </head>
 <body>
-    <main class="app-shell">
-        <header class="header">
-            <div class="logo">PROFSCAN</div>
-            <h1>Профессия под микроскопом</h1>
-            <p>Узнай, что действительно требуют работодатели</p>
-        </header>
+  <div class="ambient ambient-one"></div>
+  <div class="ambient ambient-two"></div>
 
-        <section class="search-panel">
-            <form id="search-form">
-                <div class="form-group">
-                    <label for="q">Профессия</label>
-                    <input
-                        type="text"
-                        id="q"
-                        value="программист"
-                        placeholder="Например, Python-разработчик"
-                    >
-                </div>
+  <main class="app-shell">
+    <nav class="topbar">
+      <a class="brand" href="/" aria-label="PROFSCAN — главная">
+        <span class="brand-mark">P</span>
+        <span>PROF<span class="brand-accent">SCAN</span></span>
+      </a>
+      <span class="topbar-note"><span class="live-dot"></span> АНАЛИТИКА РЫНКА ТРУДА</span>
+    </nav>
 
-                <div class="form-group">
-                    <label for="r">Регион</label>
-                    <select id="r">
-                        {{REGION_OPTIONS}}
-                    </select>
-                </div>
+    <section class="hero">
+      <div class="eyebrow"><span class="eyebrow-line"></span> ТВОЯ КАРЬЕРА НАЧИНАЕТСЯ С ДАННЫХ</div>
+      <h1>Увидь профессию<br><span>изнутри.</span></h1>
+      <p class="hero-copy">Изучаем реальные вакансии, чтобы показать требования работодателей, зарплаты и навыки, которые действительно востребованы.</p>
+    </section>
 
-                <button type="submit" id="b">
-                    Проанализировать
-                </button>
-            </form>
-        </section>
+    <section class="search-panel">
+      <div class="search-heading">
+        <div>
+          <div class="section-kicker">01 / ПОИСК</div>
+          <h2>Что будем изучать?</h2>
+        </div>
+        <span class="search-icon" aria-hidden="true">⌕</span>
+      </div>
+      <form id="search-form">
+        <div class="form-group">
+          <label for="q">ПРОФЕССИЯ ИЛИ ДОЛЖНОСТЬ</label>
+          <input type="text" id="q" value="программист" placeholder="Например, Python-разработчик" autocomplete="off" required>
+        </div>
+        <div class="form-group">
+          <label for="r">РЕГИОН</label>
+          <select id="r" required>
+            {{REGION_OPTIONS}}
+          </select>
+        </div>
+        <button type="submit" id="b"><span>Проанализировать</span><span class="button-arrow">↗</span></button>
+      </form>
+      <p class="form-hint"><span class="hint-star">✳</span> Анализируем вакансии и выделяем повторяющиеся требования</p>
+    </section>
 
-        <div id="o" class="results" aria-live="polite"></div>
-    </main>
+    <section id="o" class="results" aria-live="polite" aria-busy="false"></section>
+
+    <footer class="footer">
+      <span class="footer-brand">PROFSCAN</span>
+      <span>Данные помогают увидеть рынок яснее.</span>
+    </footer>
+  </main>
 </body>
 </html>
