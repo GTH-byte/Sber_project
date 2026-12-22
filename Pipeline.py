@@ -1,6 +1,7 @@
 """Вакансии -> строгий JSON. LLM (по желанию) + fallback на ключевых словах."""
 from __future__ import annotations
-import html, json, logging, re, sys
+import html, json, logging, os, re, ssl, sys, time, uuid
+import urllib.parse, urllib.request
 from collections import defaultdict
 from pathlib import Path
 from typing import Callable, Literal, Optional
@@ -145,6 +146,37 @@ def extract(v: dict, llm: Optional[LLM]) -> tuple[Extraction, str, int]:
                 logging.warning("LLM failed for %s: %s", v["url"], err)
     return by_keywords(v), "keywords", 0
 
+# ---------- GigaChat ----------
+def gigachat_llm() -> Optional[LLM]:
+    """None, если ключ не задан: тогда работает поиск по ключевым словам."""
+    key = os.getenv("GIGACHAT_AUTH_KEY")
+    if not key:
+        return None
+    ctx = ssl.create_default_context()
+    if os.getenv("GIGACHAT_CA_BUNDLE"):  # корневой сертификат Минцифры
+        ctx.load_verify_locations(os.environ["GIGACHAT_CA_BUNDLE"])
+    token = {"value": "", "until": 0.0}
+
+    def post(url: str, body: bytes, headers: dict) -> dict:
+        req = urllib.request.Request(url, data=body, headers={"Accept": "application/json", **headers})
+        with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
+            return json.load(r)
+
+    def call(system: str, user: str) -> str:
+        if time.time() > token["until"]:
+            body = urllib.parse.urlencode({"scope": os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS")}).encode()
+            data = post("https://ngw.devices.sberbank.ru:9443/api/v2/oauth", body,
+                        {"Authorization": f"Basic {key}", "RqUID": str(uuid.uuid4()),
+                         "Content-Type": "application/x-www-form-urlencoded"})
+            token.update(value=data["access_token"], until=time.time() + 25 * 60)  # живёт 30 минут
+        body = json.dumps({"model": os.getenv("GIGACHAT_MODEL", "GigaChat"), "temperature": 0.01,
+                           "messages": [{"role": "system", "content": system},
+                                        {"role": "user", "content": user}]}).encode()
+        data = post("https://api.giga.chat/v1/chat/completions", body,
+                    {"Authorization": f"Bearer {token['value']}", "Content-Type": "application/json"})
+        return data["choices"][0]["message"]["content"]
+    return call
+
 # ---------- агрегация: только код, поэтому URL не выдумываются ----------
 def group(pairs) -> list[dict]:
     g = defaultdict(set)
@@ -173,15 +205,16 @@ def steps(rows: list[dict]) -> list[dict]:
                     "explanation": "Общая рекомендация, не вывод по выборке", "source_urls": []})
     return out
 
-def run(vacancies: list[dict], llm: Optional[LLM] = None) -> dict:
+def run(vacancies: list[dict], llm: Optional[LLM] = None, llm_limit: Optional[int] = None) -> dict:
     rows, seen, failures, used_llm = [], set(), 0, llm
     for src in vacancies:
         if src["url"] in seen:
             continue
         seen.add(src["url"])
         v = {**src, "description": clean(src.get("description", ""))}
-        e, method, dropped = extract(v, used_llm)
-        if used_llm:
+        current = used_llm if llm_limit is None or len(rows) < llm_limit else None
+        e, method, dropped = extract(v, current)
+        if current:
             failures = 0 if method == "llm" else failures + 1
             if failures >= 3:
                 used_llm = None  # circuit breaker
@@ -207,4 +240,4 @@ if __name__ == "__main__":
     if not path.is_file():
         sys.exit(f"Файл не найден: {path}\nЗапуск: python {Path(__file__).name} vacancies.json")
     data = json.loads(path.read_text(encoding="utf-8"))
-    print(json.dumps(run(data), ensure_ascii=False, indent=2))
+    print(json.dumps(run(data, llm=gigachat_llm()), ensure_ascii=False, indent=2))
