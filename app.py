@@ -1,34 +1,15 @@
 import json, re, html, statistics as st, urllib.request, urllib.parse, pathlib
 from collections import Counter
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-import Pipeline
 
 REGIONS={"27":"Хабаровский край","25":"Приморский край","28":"Амурская область","65":"Сахалинская область","14":"Якутия","41":"Камчатский край","49":"Магаданская область","79":"Еврейская АО","77":"Москва"}
 SKILLS={"Python":r"python|питон","SQL":r"\bsql\b|postgres|mysql","1С":r"\b1[сc]\b","JavaScript":r"javascript|\bjs\b|react|vue","Java":r"\bjava\b","Git":r"\bgit\b","Linux":r"linux","Сети":r"\bсет(ей|и|евы)|tcp/ip","Excel / MS Office":r"excel|ms office|офисн\w+ программ","Уверенный ПК":r"\bпк\b|компьютер","Коммуникация":r"коммуникаб|общени|переговор","Ответственность":r"ответствен","Внимательность":r"внимател","Работа в команде":r"команд","Английский язык":r"английск","Водительские права":r"водительск|категори\w+ [bвcс]\b","Документооборот":r"документ","Медкнижка":r"медицинск\w+ книж|медкниж","Продажи":r"продаж","Чтение чертежей":r"черт[её]ж"}
-CACHE=pathlib.Path(__file__).with_name("cache"); 
+CACHE=pathlib.Path(__file__).with_name("cache");
 
 def clean(s): return re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>","\n" if False else " ",str(s or "")))).strip()
 def num(x):
     try: return float(x or 0)
     except (ValueError,TypeError): return 0
-
-# навыки, которых нет в словарях пайплайна, берём из SKILLS
-Pipeline.HARD.update({k:p for k,p in SKILLS.items() if k not in Pipeline.HARD and k not in Pipeline.SOFT and k not in ("Уверенный ПК","Excel / MS Office")})
-
-def flat(x):
-    """Все строки из вложенных полей API, без названий ключей."""
-    if isinstance(x,dict): return [s for y in x.values() for s in flat(y)]
-    if isinstance(x,list): return [s for y in x for s in flat(y)]
-    return [x] if isinstance(x,str) else []
-
-def description(v):
-    req=v.get("requirement") or {}
-    need=[clean(s) for x in (req.get("qualification"),v.get("qualification"),v.get("requirements"),v.get("skills")) for s in flat(x)]
-    return "Обязанности:\n"+clean(v.get("duty"))+"\nТребования:\n"+"\n".join(filter(None,need))
-
-def to_pipeline(v,i):
-    exp="" if v["exp"] is None else "Нет опыта" if v["exp"]==0 else f"От {v['exp']:g} лет"
-    return {"title":v["title"],"description":v["text"],"experience":exp,"schedule":v["schedule"],"url":v["url"] or f"no-url-{i}"}
 
 def normalize(v):
     req=v.get("requirement") or {}
@@ -43,7 +24,7 @@ def normalize(v):
       "lo":lo,"hi":hi,"cur":str(v.get("currency") or "руб"),"tax":tax,"exp":None if exp in (None,"") else num(exp),
       "edu":clean(req.get("education")) or "не указано","schedule":clean(v.get("schedule")) or "не указан",
       "format":"удалённо (по тексту)" if re.search(r"удал[её]нн",all_text) else "не указан",
-      "employment":clean(v.get("employment")) or "не указана","duty":duty,"text":description(v),
+      "employment":clean(v.get("employment")) or "не указана","duty":duty,
       "skills":[n for n,p in SKILLS.items() if re.search(p,text.lower())]}
 
 def salary(v):
@@ -56,30 +37,27 @@ def salary(v):
     if not 15000<=s<=1500000: return None,"подозрительная сумма (вероятно, другой период)"
     return s,None
 
-def fetch(q, code):
-    out = []
-    # 1. Имитируем обычный браузер, чтобы WAF не резал соединение
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept": "application/json"
-    }
-    # 2. Уменьшаем limit до 50 (сервер отдаёт его в разы быстрее) и делаем 2 страницы
-    for page in range(2):
-        params = urllib.parse.urlencode({"text": q, "limit": 50, "offset": page})
-        u = f"https://opendata.trudvsem.ru/api/v1/vacancies/region/{code}00000000000?{params}"
-        req = urllib.request.Request(u, headers=headers)
+def get(path):
+    errors=[]
+    for base in ("http://","https://","http://"):
         try:
-            # 3. Увеличиваем таймаут до 45 секунд
-            with urllib.request.urlopen(req, timeout=45) as r:
-                part = (json.load(r).get("results") or {}).get("vacancies") or []
-            out += [x["vacancy"] for x in part]
-            if len(part) < 50:
-                break
+            u=base+"opendata.trudvsem.ru/api/v1/"+path
+            with urllib.request.urlopen(urllib.request.Request(u,headers={"User-Agent":"Mozilla/5.0","Accept":"application/json"}),timeout=60) as r:
+                return json.load(r)
         except Exception as e:
-            # 4. Если 1-я страница уже скачалась, а 2-я упала по таймауту — не теряем данные!
-            if out:
-                break
-            raise e
+            errors.append(f"{base} {type(e).__name__}: {e}"); print("Ошибка запроса:",errors[-1],flush=True)
+    raise RuntimeError("; ".join(errors))
+
+def fetch(q,code):
+    out=[]
+    for page in range(3):
+        try: d=get(f"vacancies/region/{code}00000000000?"+urllib.parse.urlencode({"text":q,"limit":50,"offset":page}))
+        except Exception:
+            if out: break
+            raise
+        part=(d.get("results") or {}).get("vacancies") or []
+        out+=[x["vacancy"] for x in part]
+        if len(part)<50: break
     return out
 
 def demo():
@@ -96,7 +74,7 @@ def analyze(q,code):
     except Exception as e:
         if f.exists(): raw=json.loads(f.read_text(encoding="utf-8")); mode="ДЕМОНСТРАЦИОННЫЙ РЕЖИМ: сохранённая ранее выборка «Работа России»"
         elif q.lower()=="программист" and code=="27": raw=demo(); mode="ДЕМОНСТРАЦИОННЫЙ РЕЖИМ: вымышленные данные, это не рынок труда"
-        else: return {"error":f"Источник недоступен, сохранённой выборки нет ({type(e).__name__}). Проверьте интернет."}
+        else: return {"error":f"Источник недоступен, сохранённой выборки нет Причина: {e}"}
     return build(q,raw,mode)
 
 def build(q,raw,mode):
@@ -110,16 +88,13 @@ def build(q,raw,mode):
         s,why=salary(v); v["counted"]=why or f"в расчёте: {s:,.0f} ₽ ({v['tax']})"
         if s: groups.setdefault(v["tax"],[]).append(s)
     top=lambda items:Counter(items).most_common(10)
-    report=Pipeline.run([to_pipeline(v,i) for i,v in enumerate(vs)])  # LLM: Pipeline.run(..., llm=my_call)
-    named=lambda groups:[(g["name"],g["count"]) for g in groups[:10]]
-    skills=named(sorted(report["groups"]["hard_skills"]+report["groups"]["soft_skills"],key=lambda g:-g["count"]))
+    skills=top(s for v in vs for s in v["skills"])
     duties=top(d.strip(" -•").capitalize() for v in vs for d in set(re.split(r"[.;•]\s*",v["duty"])) if len(d.strip())>15)
-    tips=[{"text":f"{t['action']} ({'по выборке: '+t['explanation'] if t['basis']=='sample' else 'общий совет'})",
-           "urls":[u for u in t["source_urls"] if u.startswith("http")][:3]} for t in report["preparation_steps"]]
+    tips=[{"text":f"Освоить: {n} (есть в {c} из {len(vs)} вакансий)","urls":[v["url"] for v in vs if n in v["skills"] and v["url"]][:3]} for n,c in skills[:5]]
     return {"mode":mode,"found":len(raw),"used":len(vs),"paid":sum(v["lo"]>0 or v["hi"]>0 for v in vs),
       "stats":{k:{"n":len(a),"мин":min(a),"макс":max(a),"среднее":st.mean(a),"медиана":st.median(a)} for k,a in groups.items()},
       "noexp":sum(v["exp"]==0 for v in vs),"expu":sum(v["exp"] is None for v in vs),
-      "lists":{"Что предстоит делать":duties,"Типы задач без опыта":named(report["no_experience"]["typical_tasks"]),"Частые навыки и требования":skills,"Образование":top(v["edu"] for v in vs),"График":top(v["schedule"] for v in vs),"Формат работы":top(v["format"] for v in vs),"Занятость":top(v["employment"] for v in vs)},
+      "lists":{"Что предстоит делать":duties,"Частые навыки и требования":skills,"Образование":top(v["edu"] for v in vs),"График":top(v["schedule"] for v in vs),"Формат работы":top(v["format"] for v in vs),"Занятость":top(v["employment"] for v in vs)},
       "tips":tips,"vacancies":vs}
 
 PAGE="""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Профессия под микроскопом</title>
